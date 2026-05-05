@@ -1,0 +1,24 @@
+version: "3.9"
+
+services:
+  atmosphere:
+    build: .
+    container_name: atmosphere-ml
+    ports:
+      - "8000:8000"   # Dashboard + API
+      - "9090:9090"   # Prometheus metrics
+    environment:
+      - ATMOSPHERE_MODE=simulation
+      - LOG_LEVEL=INFO
+      - API_PORT=8000
+      - METRICS_PORT=9090
+    volumes:
+      - ./data:/app/data
+      - ./models:/app/models
+      - ./logs:/app/logs
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3

@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AtmosphereML — Live Dashboard</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+            background: #0a0e17;
+            color: #e0e6ed;
+            min-height: 100vh;
+        }
+        .header {
+            background: linear-gradient(135deg, #1a1f35, #0d1321);
+            padding: 20px 30px;
+            border-bottom: 1px solid #2a3050;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .header h1 { font-size: 1.5rem; color: #64ffda; }
+        .status-badge {
+            padding: 6px 16px;
+            border-radius: 20px;
+            font-size: 0.8rem;
+            font-weight: 600;
+        }
+        .status-connected { background: #1b4332; color: #52b788; }
+        .status-disconnected { background: #3d0000; color: #ff6b6b; }
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 20px;
+            padding: 25px;
+        }
+        .card {
+            background: #131a2e;
+            border: 1px solid #1e2a45;
+            border-radius: 12px;
+            padding: 22px;
+            transition: border-color 0.3s;
+        }
+        .card:hover { border-color: #64ffda; }
+        .card h3 {
+            font-size: 0.85rem;
+            color: #7b8ba3;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin-bottom: 12px;
+        }
+        .value {
+            font-size: 2.2rem;
+            font-weight: 700;
+            color: #ffffff;
+        }
+        .unit { font-size: 1rem; color: #7b8ba3; margin-left: 4px; }
+        .sub-info { font-size: 0.8rem; color: #5a6a80; margin-top: 8px; }
+        .control-card { border-left: 3px solid #64ffda; }
+        .anomaly-card { border-left: 3px solid #ff6b6b; }
+        .prediction-state {
+            font-size: 1.4rem;
+            font-weight: 700;
+            color: #64ffda;
+            padding: 8px 16px;
+            background: rgba(100, 255, 218, 0.1);
+            border-radius: 8px;
+            display: inline-block;
+        }
+        .confidence-bar {
+            height: 6px;
+            background: #1e2a45;
+            border-radius: 3px;
+            margin-top: 12px;
+            overflow: hidden;
+        }
+        .confidence-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #64ffda, #48bb78);
+            border-radius: 3px;
+            transition: width 0.5s ease;
+        }
+        .log-area {
+            margin: 0 25px 25px;
+            background: #0d1117;
+            border: 1px solid #1e2a45;
+            border-radius: 12px;
+            padding: 20px;
+            max-height: 250px;
+            overflow-y: auto;
+            font-family: 'Fira Code', monospace;
+            font-size: 0.8rem;
+            line-height: 1.6;
+        }
+        .log-entry { color: #7b8ba3; }
+        .log-entry .time { color: #5a6a80; }
+        .log-entry .event { color: #64ffda; }
+        .log-entry .warn { color: #ffd93d; }
+        .log-entry .error { color: #ff6b6b; }
+        .charts-section {
+            padding: 0 25px 25px;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+        }
+        .chart-card {
+            background: #131a2e;
+            border: 1px solid #1e2a45;
+            border-radius: 12px;
+            padding: 22px;
+        }
+        .chart-card h3 {
+            font-size: 0.85rem;
+            color: #7b8ba3;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin-bottom: 12px;
+        }
+        canvas { width: 100% !important; height: 150px !important; }
+        .sparkline-container {
+            position: relative;
+            height: 60px;
+            margin-top: 10px;
+        }
+        .sparkline {
+            stroke: #64ffda;
+            fill: none;
+            stroke-width: 2;
+        }
+        .sparkline-area {
+            fill: url(#sparkGradient);
+            opacity: 0.3;
+        }
+        .footer {
+            text-align: center;
+            padding: 20px;
+            color: #3a4560;
+            font-size: 0.75rem;
+            border-top: 1px solid #1e2a45;
+        }
+        @media (max-width: 768px) {
+            .charts-section { grid-template-columns: 1fr; }
+            .header h1 { font-size: 1.1rem; }
+            .value { font-size: 1.8rem; }
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>🌍 AtmosphereML — Live Dashboard</h1>
+        <span id="status" class="status-badge status-disconnected">● DISCONNECTED</span>
+    </div>
+
+    <div class="grid">
+        <div class="card">
+            <h3>🌡️ Temperature</h3>
+            <div class="value"><span id="temp">--</span><span class="unit">°C</span></div>
+            <div class="sub-info">Setpoint: 22.0°C | PID: <span id="pid-temp">0.0</span>%</div>
+            <div class="sparkline-container">
+                <svg id="spark-temp" viewBox="0 0 200 60" preserveAspectRatio="none" width="100%" height="60">
+                    <defs><linearGradient id="sparkGradient" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="#64ffda" stop-opacity="0.4"/>
+                        <stop offset="100%" stop-color="#64ffda" stop-opacity="0"/>
+                    </linearGradient></defs>
+                </svg>
+            </div>
+        </div>
+        <div class="card">
+            <h3>💧 Humidity</h3>
+            <div class="value"><span id="humidity">--</span><span class="unit">%RH</span></div>
+            <div class="sub-info">Setpoint: 50.0% | PID: <span id="pid-hum">0.0</span>%</div>
+            <div class="sparkline-container">
+                <svg id="spark-hum" viewBox="0 0 200 60" preserveAspectRatio="none" width="100%" height="60">
+                </svg>
+            </div>
+        </div>
+        <div class="card">
+            <h3>🌀 Barometric Pressure</h3>
+            <div class="value"><span id="pressure">--</span><span class="unit">hPa</span></div>
+            <div class="sub-info">Standard: 1013.25 hPa</div>
+        </div>
+        <div class="card">
+            <h3>🫁 CO₂ Concentration</h3>
+            <div class="value"><span id="co2">--</span><span class="unit">ppm</span></div>
+            <div class="sub-info">Target: &lt;600 ppm | <span id="co2-status" style="color:#52b788">SAFE</span></div>
+        </div>
+        <div class="card">
+            <h3>☀️ Light Intensity</h3>
+            <div class="value"><span id="light">--</span><span class="unit">lux</span></div>
+            <div class="sub-info">Optimal: 300–700 lux</div>
+        </div>
+        <div class="card control-card">
+            <h3>🧠 ML Ensemble Prediction</h3>
+            <div class="prediction-state" id="prediction">INITIALIZING</div>
+            <div class="confidence-bar">
+                <div class="confidence-fill" id="confidence" style="width: 0%"></div>
+            </div>
+            <div class="sub-info">Confidence: <span id="conf-text">0%</span> | Models: <span id="model-count">0</span></div>
+        </div>
+        <div class="card control-card">
+            <h3>🎛️ HVAC System</h3>
+            <div class="value" style="font-size:1.4rem"><span id="hvac">OFF</span></div>
+            <div class="sub-info">Power: <span id="hvac-power">0</span>% (PID-controlled)</div>
+        </div>
+        <div class="card control-card">
+            <h3>💨 Ventilation & Air Quality</h3>
+            <div class="value" style="font-size:1.4rem"><span id="vent">OFF</span></div>
+            <div class="sub-info">Fan: <span id="vent-power">0</span>% | CO₂ Mgmt: <span id="co2-mgmt">OFF</span></div>
+        </div>
+        <div class="card control-card">
+            <h3>💧 Humidity Control</h3>
+            <div class="value" style="font-size:1.4rem"><span id="humidifier">OFF</span></div>
+            <div class="sub-info">Power: <span id="hum-power">0</span>%</div>
+        </div>
+        <div class="card control-card">
+            <h3>💡 Lighting</h3>
+            <div class="value" style="font-size:1.4rem"><span id="lighting">OFF</span></div>
+            <div class="sub-info">Level: <span id="light-level">0</span>%</div>
+        </div>
+        <div class="card anomaly-card">
+            <h3>⚠️ Anomaly Detection</h3>
+            <div class="value" style="font-size:1.4rem"><span id="anomaly-status" style="color:#52b788">NORMAL</span></div>
+            <div class="sub-info">Score: <span id="anomaly-score">0.000</span> | Alerts: <span id="anomaly-count">0</span></div>
+        </div>
+        <div class="card">
+            <h3>📊 System Health</h3>
+            <div class="sub-info" style="font-size:0.9rem; line-height: 1.8;">
+                Uptime: <span id="uptime">0s</span><br>
+                Cycle: <span id="cycle">0</span><br>
+                Data Points: <span id="data-points">0</span><br>
+                Sensor Health: <span id="sensor-health" style="color:#52b788">HEALTHY</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="log-area" id="log">
+        <div class="log-entry"><span class="time">[--:--:--]</span> <span class="event">Waiting for connection...</span></div>
+    </div>
+
+    <div class="footer">
+        AtmosphereML v2.0.0 — AI-Powered Smart Environment Control System — Kalman Filtered | PID Controlled | Ensemble ML
+    </div>
+
+    <script>
+        const MAX_SPARKLINE_POINTS = 50;
+        const sparkData = {
+            temp: [],
+            humidity: [],
+        };
+        let cycleCount = 0;
+        let startTime = Date.now();
+
+        let ws;
+        let reconnectAttempts = 0;
+
+        function connectWebSocket() {
+            const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+            ws = new WebSocket(`${protocol}//${location.host}/ws/live`);
+
+            ws.onopen = () => {
+                reconnectAttempts = 0;
+                document.getElementById('status').textContent = '● CONNECTED';
+                document.getElementById('status').className = 'status-badge status-connected';
+                addLog('WebSocket connected to AtmosphereML engine', 'event');
+            };
+
+            ws.onclose = () => {
+                document.getElementById('status').textContent = '● DISCONNECTED';
+                document.getElementById('status').className = 'status-badge status-disconnected';
+                reconnectAttempts++;
+                const delay = Math.min(30000, 1000 * Math.pow(2, reconnectAttempts));
+                addLog(`Connection lost — reconnecting in ${delay/1000}s (attempt ${reconnectAttempts})`, 'warn');
+                setTimeout(connectWebSocket, delay);
+            };
+
+            ws.onerror = () => {
+                addLog('WebSocket error occurred', 'error');
+            };
+
+            ws.onmessage = (event) => {
+                try {
+                    const d = JSON.parse(event.data);
+                    updateDashboard(d);
+                } catch (e) {
+                    addLog('Failed to parse message: ' + e.message, 'error');
+                }
+            };
+        }
+
+        function updateDashboard(d) {
+            cycleCount++;
+            document.getElementById('cycle').textContent = cycleCount;
+            document.getElementById('uptime').textContent = formatUptime(Date.now() - startTime);
+
+            if (d.sensors) {
+                const s = d.sensors;
+                updateValue('temp', s.temperature_c, 1);
+                updateValue('humidity', s.humidity_pct, 1);
+                updateValue('pressure', s.pressure_hpa, 1);
+                updateValue('co2', s.co2_ppm, 0);
+                updateValue('light', s.light_lux, 0);
+
+                const co2Status = document.getElementById('co2-status');
+                if (s.co2_ppm > 2000) {
+                    co2Status.textContent = 'DANGER';
+                    co2Status.style.color = '#ff6b6b';
+                } else if (s.co2_ppm > 1000) {
+                    co2Status.textContent = 'WARNING';
+                    co2Status.style.color = '#ffd93d';
+                } else if (s.co2_ppm > 600) {
+                    co2Status.textContent = 'ELEVATED';
+                    co2Status.style.color = '#ffa94d';
+                } else {
+                    co2Status.textContent = 'SAFE';
+                    co2Status.style.color = '#52b788';
+                }
+
+                sparkData.temp.push(s.temperature_c);
+                sparkData.humidity.push(s.humidity_pct);
+                if (sparkData.temp.length > MAX_SPARKLINE_POINTS) sparkData.temp.shift();
+                if (sparkData.humidity.length > MAX_SPARKLINE_POINTS) sparkData.humidity.shift();
+                drawSparkline('spark-temp', sparkData.temp, '#64ffda');
+                drawSparkline('spark-hum', sparkData.humidity, '#48bb78');
+            }
+
+            if (d.prediction) {
+                document.getElementById('prediction').textContent = d.prediction.state;
+                const conf = (d.prediction.confidence * 100);
+                document.getElementById('confidence').style.width = conf + '%';
+                document.getElementById('conf-text').textContent = conf.toFixed(1) + '%';
+                document.getElementById('model-count').textContent = d.prediction.model_count || '?';
+            }
+
+            if (d.control) {
+                const c = d.control;
+                document.getElementById('hvac').textContent = c.hvac_mode || 'OFF';
+                document.getElementById('hvac-power').textContent = (c.hvac_power_pct || 0).toFixed(0);
+                document.getElementById('vent').textContent = c.ventilation || 'OFF';
+                document.getElementById('vent-power').textContent = (c.ventilation_power_pct || 0).toFixed(0);
+                document.getElementById('co2-mgmt').textContent = c.co2_management || 'OFF';
+                document.getElementById('humidifier').textContent = c.humidifier || 'OFF';
+                document.getElementById('hum-power').textContent = (c.humidifier_power_pct || 0).toFixed(0);
+                document.getElementById('lighting').textContent = c.lighting || 'OFF';
+                document.getElementById('light-level').textContent = (c.lighting_level_pct || 0).toFixed(0);
+            }
+
+            if (d.pid) {
+                document.getElementById('pid-temp').textContent = (d.pid.temperature || 0).toFixed(1);
+                document.getElementById('pid-hum').textContent = (d.pid.humidity || 0).toFixed(1);
+            }
+
+            if (d.anomaly) {
+                const a = d.anomaly;
+                const statusEl = document.getElementById('anomaly-status');
+                document.getElementById('anomaly-score').textContent = (a.anomaly_score || 0).toFixed(3);
+                document.getElementById('anomaly-count').textContent = a.total_alerts || 0;
+
+                if (a.is_anomaly) {
+                    statusEl.textContent = a.severity || 'ANOMALY';
+                    statusEl.style.color = a.severity === 'CRITICAL' ? '#ff6b6b' :
+                                           a.severity === 'HIGH' ? '#ffa94d' : '#ffd93d';
+                    addLog(`⚠️ ANOMALY [${a.severity}]: ${a.description}`, 'warn');
+                } else {
+                    statusEl.textContent = 'NORMAL';
+                    statusEl.style.color = '#52b788';
+                }
+            }
+
+            if (d.system) {
+                document.getElementById('data-points').textContent = d.system.total_ingested || 0;
+                document.getElementById('sensor-health').textContent = d.system.sensor_status || 'HEALTHY';
+            }
+
+            if (d.prediction && cycleCount % 5 === 0) {
+                const s = d.sensors || {};
+                addLog(
+                    `T:${(s.temperature_c||0).toFixed(1)}°C H:${(s.humidity_pct||0).toFixed(0)}% ` +
+                    `CO₂:${(s.co2_ppm||0).toFixed(0)}ppm → ${d.prediction.state} ` +
+                    `(${(d.prediction.confidence*100).toFixed(0)}%)`,
+                    'event'
+                );
+            }
+        }
+
+        function updateValue(id, value, decimals) {
+            const el = document.getElementById(id);
+            if (value !== undefined && value !== null) {
+                el.textContent = Number(value).toFixed(decimals);
+            }
+        }
+
+        function formatUptime(ms) {
+            const s = Math.floor(ms / 1000);
+            if (s < 60) return s + 's';
+            if (s < 3600) return Math.floor(s / 60) + 'm ' + (s % 60) + 's';
+            return Math.floor(s / 3600) + 'h ' + Math.floor((s % 3600) / 60) + 'm';
+        }
+
+        function addLog(msg, type) {
+            const logArea = document.getElementById('log');
+            const time = new Date().toLocaleTimeString();
+            const cls = type || '';
+            const entry = document.createElement('div');
+            entry.className = 'log-entry';
+            entry.innerHTML = `<span class="time">[${time}]</span> <span class="${cls}">${msg}</span>`;
+            logArea.insertBefore(entry, logArea.firstChild);
+            while (logArea.children.length > 200) logArea.lastChild.remove();
+        }
+
+        function drawSparkline(svgId, data, color) {
+            if (data.length < 2) return;
+            const svg = document.getElementById(svgId);
+            const w = 200, h = 60;
+            const min = Math.min(...data);
+            const max = Math.max(...data);
+            const range = max - min || 1;
+
+            const points = data.map((v, i) => {
+                const x = (i / (data.length - 1)) * w;
+                const y = h - ((v - min) / range) * (h - 4) - 2;
+                return `${x},${y}`;
+            });
+
+            const oldLines = svg.querySelectorAll('.spark-line, .spark-area');
+            oldLines.forEach(el => el.remove());
+
+            const area = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+            const areaPoints = points.join(' ') + ` ${w},${h} 0,${h}`;
+            area.setAttribute('points', areaPoints);
+            area.setAttribute('class', 'spark-area');
+            area.setAttribute('fill', color);
+            area.setAttribute('opacity', '0.15');
+            svg.appendChild(area);
+
+            const line = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+            line.setAttribute('points', points.join(' '));
+            line.setAttribute('class', 'spark-line');
+            line.setAttribute('fill', 'none');
+            line.setAttribute('stroke', color);
+            line.setAttribute('stroke-width', '1.5');
+            svg.appendChild(line);
+        }
+
+        connectWebSocket();
+    </script>
+</body>
+</html>
